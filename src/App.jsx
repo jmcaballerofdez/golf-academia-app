@@ -16733,7 +16733,6 @@ function clasePideCobro(e,data){
   return e.tipo==="individual"||((data.cobrosGrupos||{})[k]||{}).modo==="clase";
 }
 // Adulto vs infantil (mismo criterio que la pestaña Adultos)
-function alumnoEsAdulto(a){ if(!a) return false; if(a.tipoForzado) return a.tipoForzado==="adultos"; const f=a.fechaNacimiento; if(f){ const n=new Date(f); if(!isNaN(n)){ const h=new Date(); let e=h.getFullYear()-n.getFullYear(); const m=h.getMonth()-n.getMonth(); if(m<0||(m===0&&h.getDate()<n.getDate())) e--; return e>=18; } } return a.tipoEscuela==="adultos"; }
 function claseAlumnos(e,data){ const k=(e.titulo||"").trim().toLowerCase(); const g=data.agendaGrupos||{}; let l=(k&&g[k])?g[k]:(e.alumnoIds||[]); const ex=e.excluidos||[]; if(ex.length) l=l.filter(x=>!ex.includes(x));
   if(e.tipo==="escuela"){ const al=data.alumnos||[]; l=l.filter(x=>!alumnoEsAdulto(al.find(a=>a.id===x))); } // la escuela infantil no se mezcla con adultos
   return l; }
