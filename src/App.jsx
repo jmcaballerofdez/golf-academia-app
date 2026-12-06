@@ -2705,7 +2705,8 @@ function FichaAlumnoResumen({alumno,data,setData,onClose}){
       const ini=Math.floor(agendaMin(g.horaIni)/30)*30; const fin=g.horaFin?agendaMin(g.horaFin):ini+60; const hora=agendaHora(ini);
       if((data.agendaAdultos||[]).some(e=>e.fecha===f&&e.tipo!=="personal"&&e.hora===hora)) return;
       const cid="auto-"+g.id+"-"+f; if(omit.includes(cid)) return;
-      clases.push({id:cid,fecha:f,hora,titulo:g.nombre||"Grupo infantil",tipo:"escuela",cancelada:false,hecha:true,asist:"",nota:"",cobro:null,dur:Math.max(30,fin-ini)/60});
+      const ra=(data.asistenciaAuto||{})[cid]||{};
+      clases.push({id:cid,fecha:f,hora,titulo:g.nombre||"Grupo infantil",tipo:"escuela",cancelada:false,hecha:true,asist:(ra.asistencia||{})[id]||"",nota:(ra.asistenciaNota||{})[id]||"",cobro:null,dur:Math.max(30,fin-ini)/60});
     });
   }
   const enP=clases.filter(c=>c.fecha>=desde).sort((a,b)=>(b.fecha+b.hora).localeCompare(a.fecha+a.hora));
@@ -2729,6 +2730,9 @@ function FichaAlumnoResumen({alumno,data,setData,onClose}){
   const totPagado=pagos.reduce((s,p)=>s+p.importe,0);
   const totPend=pend.reduce((s,c)=>s+Number(c.importe||0),0);
   const sinAnotar=dadas.filter(c=>c.cobro==="sin").length;
+  // Niños de la escuela infantil: los pagos los lleva la tesorería del club. Solo se ven si es un grupo que cobras tú (Avanzado A) o tiene cobros tuyos
+  const enGrupoJose=(data.gruposCurso||[]).some(g=>(g.alumnoIds||[]).includes(id)&&((data.cobrosGrupos||{})["inf:"+g.id]||{}).incluir);
+  const verPagos=alumnoEsAdulto(alumno)||enGrupoJose||cobros.length>0||ingSueltos.length>0||virtuales.length>0;
   const fmt=f=>f?new Date(f+"T12:00:00").toLocaleDateString("es-ES",{day:"2-digit",month:"2-digit",year:"2-digit"}):"";
   const ASIST={asistio:["✅ Asistió",G.grass],falta:["❌ Faltó",G.danger],aviso:["🟡 Faltó avisando","#B07A00"],recuperada:["🔁 Recuperada","#3F7FBF"]};
   const stat=(v,l,c)=><div style={{flex:"1 1 95px",background:"#fff",borderRadius:10,padding:"8px 6px",textAlign:"center",boxShadow:"0 1px 5px rgba(0,0,0,.06)"}}>
@@ -2741,8 +2745,10 @@ function FichaAlumnoResumen({alumno,data,setData,onClose}){
     <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12}}>
       {stat(dadas.length,"Clases impartidas")}{stat(horas.toLocaleString("es-ES")+" h","Horas")}
       {stat(cnt("falta")+cnt("aviso"),"Faltas",G.danger)}{stat(cnt("recuperada"),"Recuperadas","#3F7FBF")}
-      {stat(cobroEur(totPagado),"Pagado",G.grass)}{stat(cobroEur(totPend),"Pendiente",totPend>0?"#C0392B":G.soft)}
+      {verPagos&&stat(cobroEur(totPagado),"Pagado",G.grass)}{verPagos&&stat(cobroEur(totPend),"Pendiente",totPend>0?"#C0392B":G.soft)}
     </div>
+    {!verPagos&&<div style={{background:"#E6EBF0",borderRadius:8,padding:"6px 10px",fontSize:12,color:G.soft,marginBottom:10}}>💼 Los pagos de este alumno los gestiona la tesorería del club.</div>}
+    {verPagos&&<>
     {sinAnotar>0&&<div style={{background:"#FFF4E0",border:"1px solid #F0C27B",borderRadius:8,padding:"6px 10px",fontSize:12,marginBottom:10}}>⚠️ {sinAnotar} {sinAnotar===1?"clase impartida sin cobro anotado":"clases impartidas sin cobro anotado"} (ábrelas en la Agenda para cobrarlas o dejarlas pendientes).</div>}
 
     <div style={{fontWeight:800,fontSize:13,margin:"6px 0"}}>⏳ Pendiente de cobro ({pend.length})</div>
@@ -2774,6 +2780,7 @@ function FichaAlumnoResumen({alumno,data,setData,onClose}){
     <div style={{fontWeight:800,fontSize:13,margin:"12px 0 6px"}}>💶 Pagos realizados ({pagos.length})</div>
     {pagos.length===0?<div style={{fontSize:12,color:G.soft}}>Sin pagos en este periodo.</div>:pagos.map(p=><div key={p.k} style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:13,padding:"4px 0",borderTop:"1px solid #E3E9EE"}}>
       <span>{p.concepto} <span style={{color:G.soft,fontSize:11}}>· {fmt(p.fecha)}{p.metodo?" · "+p.metodo:""}</span></span><b style={{color:G.grass}}>{cobroEur(p.importe)}</b></div>)}
+    </>}
 
     <div style={{fontWeight:800,fontSize:13,margin:"12px 0 6px"}}>📚 Acumulado por curso / grupo</div>
     {Object.keys(porClase).length===0?<div style={{fontSize:12,color:G.soft}}>Sin clases impartidas.</div>:Object.entries(porClase).sort((a,b)=>b[1].n-a[1].n).map(([t,v])=><div key={t} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"3px 0",borderTop:"1px solid #E3E9EE"}}><span>{t}</span><b>{v.n} {v.n===1?"clase":"clases"} · {v.h.toLocaleString("es-ES")} h</b></div>)}
@@ -16688,22 +16695,27 @@ function NotaAsistencia({valor,onGuardar,abierto}){
   </div>;
 }
 function AsistenciaClase({data,setData,clase}){
-  // clase: {id,alumnoIds}
-  const e=(data.agendaAdultos||[]).find(x=>x.id===clase.id)||{};
-  const as=e.asistencia||{};
+  // clase: {id,alumnoIds,auto?}  (auto = clase que sale sola del grupo infantil; se guarda en data.asistenciaAuto)
+  const esAuto=!!clase.auto;
+  const reg=esAuto?((data.asistenciaAuto||{})[clase.id]||{}):((data.agendaAdultos||[]).find(x=>x.id===clase.id)||{});
+  const as=reg.asistencia||{};
   const nomAl=id=>(data.alumnos||[]).find(a=>a.id===id)?.nombre||"—";
+  function guardar(cambio){
+    if(esAuto){ const todo=data.asistenciaAuto||{}; setData({...data,asistenciaAuto:{...todo,[clase.id]:{...(todo[clase.id]||{}),...cambio}}}); return; }
+    setData({...data,agendaAdultos:(data.agendaAdultos||[]).map(x=>x.id===clase.id?{...x,...cambio}:x)});
+  }
   function poner(id,v){
     const nueva={...as}; if(as[id]===v) delete nueva[id]; else nueva[id]=v;
-    setData({...data,agendaAdultos:(data.agendaAdultos||[]).map(x=>x.id===clase.id?{...x,asistencia:nueva}:x)});
+    guardar({asistencia:nueva});
   }
-  const notas=e.asistenciaNota||{};
+  const notas=reg.asistenciaNota||{};
   function ponerNota(id,t){
     const n={...notas}; if(t) n[id]=t; else delete n[id];
-    setData({...data,agendaAdultos:(data.agendaAdultos||[]).map(x=>x.id===clase.id?{...x,asistenciaNota:n}:x)});
+    guardar({asistenciaNota:n});
   }
   function todos(){
     const nueva={...as}; (clase.alumnoIds||[]).forEach(id=>{ if(!nueva[id]) nueva[id]="asistio"; });
-    setData({...data,agendaAdultos:(data.agendaAdultos||[]).map(x=>x.id===clase.id?{...x,asistencia:nueva}:x)});
+    guardar({asistencia:nueva});
   }
   const OPC=[["asistio","✅","Asistió","#3FA05F"],["falta","❌","Faltó sin avisar (pierde la clase)","#E2685C"],["aviso","🟡","Faltó avisando (en principio la pierde; puede recuperarla)","#E0A100"]];
   const ids=clase.alumnoIds||[];
@@ -16732,6 +16744,12 @@ function clasePideCobro(e,data){
   const k=(e.titulo||"").trim().toLowerCase();
   return e.tipo==="individual"||((data.cobrosGrupos||{})[k]||{}).modo==="clase";
 }
+// Grupo infantil que cobras TÚ (p. ej. Avanzado A, marcado en Pagos → Grupos y cobros). El resto lo cobra la tesorería del club.
+function grupoInfDeClase(e,data){ const gs=data.gruposCurso||[]; if(!e) return null;
+  if(e.infId) return gs.find(x=>x.id===e.infId)||null;
+  const m=String(e.id||"").match(/^auto-(.+)-\d{4}-\d{2}-\d{2}$/); if(m) return gs.find(x=>x.id===m[1])||null;
+  const t=(e.titulo||"").trim().toLowerCase(); return gs.find(x=>(x.nombre||"").trim().toLowerCase()===t)||null; }
+function escuelaCobraJose(e,data){ const g=grupoInfDeClase(e,data); return !!(g&&((data.cobrosGrupos||{})["inf:"+g.id]||{}).incluir); }
 // Adulto vs infantil (mismo criterio que la pestaña Adultos)
 function claseAlumnos(e,data){ const k=(e.titulo||"").trim().toLowerCase(); const g=data.agendaGrupos||{}; let l=(k&&g[k])?g[k]:(e.alumnoIds||[]); const ex=e.excluidos||[]; if(ex.length) l=l.filter(x=>!ex.includes(x));
   if(e.tipo==="escuela"){ const al=data.alumnos||[]; l=l.filter(x=>!alumnoEsAdulto(al.find(a=>a.id===x))); } // la escuela infantil no se mezcla con adultos
@@ -16763,6 +16781,7 @@ function pendientesTodos(data){
   (data.agendaAdultos||[]).forEach(e=>{
     if(e.cancelada||e.auto||e.tipo==="personal"||e.fecha>hoy||esCursoUnico(e,data)) return;
     const key=e.tipo==="individual"?"ind":gk(e.titulo);
+    if(e.tipo==="escuela"&&!escuelaCobraJose(e,data)) return;
     if(!(e.tipo==="individual"||e.tipo==="curso"||e.tipo==="grupo"||e.tipo==="escuela"||((data.cobrosGrupos||{})[key]||{}).incluir)) return;
     const cfg=(data.cobrosGrupos||{})[key]||{};
     claseAlumnos(e,data).forEach(id=>{
@@ -17151,7 +17170,9 @@ function ModAgenda({data,setData,esSuperAdmin=false}){
     setInfo(null);
   }
   function editarAuto(a,cancelar=false){
-    const nueva={id:uid(),fecha:a.fecha,hora:a.hora,dur:a.dur,tipo:"escuela",titulo:a.titulo,alumnoIds:a.alumnoIds||[],nClase:"",hecha:!!a.hecha&&!cancelar,nota:"",cancelada:cancelar,motivoCancel:cancelar?"Otro":"",notaCancel:""};
+    const prevAs=(data.asistenciaAuto||{})[a.id]||{};
+    const gInf=grupoInfDeClase(a,data);
+    const nueva={id:uid(),fecha:a.fecha,hora:a.hora,dur:a.dur,tipo:"escuela",titulo:a.titulo,infId:gInf?gInf.id:"",alumnoIds:a.alumnoIds||[],nClase:"",hecha:!!a.hecha&&!cancelar,nota:"",cancelada:cancelar,motivoCancel:cancelar?"Otro":"",notaCancel:"",asistencia:prevAs.asistencia||{},asistenciaNota:prevAs.asistenciaNota||{}};
     setData({...data,agendaAdultos:[...lista,nueva],agendaOmitidas:[...omitidas,a.id]});
     setInfo(null);
     abrirEditar(nueva);
@@ -17299,7 +17320,7 @@ function ModAgenda({data,setData,esSuperAdmin=false}){
     {info&&<Modal title={"🧒 "+info.titulo} onClose={()=>setInfo(null)}>
       <div style={{fontSize:14,marginBottom:10}}><b>{new Date(info.fecha+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}</b> · {info.horario}</div>
       <div style={{fontSize:13,color:G.soft,marginBottom:6}}>Alumnos del grupo ({info.alumnoIds.length}):</div>
-      <div style={{fontSize:13,marginBottom:14}}>{nombresDe(info).join(" · ")||"Sin alumnos asignados"}</div>
+      <AsistenciaClase data={data} setData={setData} clase={{id:info.id,alumnoIds:info.alumnoIds||[],auto:true}}/>
       {(data.cobrosGrupos||{})["inf:"+String(info.id).replace(/^auto-/,"").replace(/-\d{4}-\d{2}-\d{2}$/,"")]?.incluir&&<CobroClase data={data} setData={setData} clase={{id:info.id,titulo:info.titulo,fecha:info.fecha,alumnoIds:info.alumnoIds||[],grupoKey:"inf:"+String(info.id).replace(/^auto-/,"").replace(/-\d{4}-\d{2}-\d{2}$/,"")}}/>}
       <div style={{background:"#E6EBF0",borderRadius:8,padding:"8px 10px",fontSize:12,color:G.soft,marginBottom:14}}>
         Esta clase sale sola cada semana del grupo infantil. Para cambiar el horario o los alumnos de <b>todas</b> las semanas, entra en <b>🧒 Infantil → Alumnos</b>. Aquí puedes tocar solo esta semana.
@@ -17363,11 +17384,11 @@ function ModAgenda({data,setData,esSuperAdmin=false}){
       {solapes.length>0&&<div style={{background:"#FFF4E0",border:"1px solid #F0C27B",borderRadius:8,padding:"8px 10px",fontSize:12,marginBottom:12}}>
         ⚠️ A esa hora ya tienes: {solapes.map(tituloDe).join(" · ")}
       </div>}
-      {modal!=="new"&&orig&&!orig.cancelada&&(orig.tipo==="curso"||orig.tipo==="grupo")&&<AsistenciaClase data={data} setData={setData} clase={{id:orig.id,alumnoIds:alumnosDe(orig)}}/>}
+      {modal!=="new"&&orig&&!orig.cancelada&&(orig.tipo==="curso"||orig.tipo==="grupo"||orig.tipo==="escuela")&&<AsistenciaClase data={data} setData={setData} clase={{id:orig.id,alumnoIds:alumnosDe(orig)}}/>}
       {modal!=="new"&&orig&&!orig.cancelada&&esCursoUnico(orig,data)&&(esPrimeraClaseCurso(orig,data)
         ?<CobroCurso data={data} setData={setData} clase={{titulo:orig.titulo,fecha:orig.fecha,alumnoIds:alumnosDe(orig),grupoKey:gKey(orig.titulo)}}/>
         :<div style={{background:"#E6EBF0",borderRadius:8,padding:"8px 10px",fontSize:12,color:G.soft,margin:"4px 0 14px"}}>💶 El curso se cobra una sola vez, en la primera clase{primeraClaseCurso(orig,data)?" ("+primeraClaseCurso(orig,data).fecha+")":""}.</div>)}
-      {modal!=="new"&&orig&&!orig.cancelada&&!esCursoUnico(orig,data)&&(orig.tipo==="individual"||orig.tipo==="curso"||orig.tipo==="grupo"||orig.tipo==="escuela"||(data.cobrosGrupos||{})[gKey(orig.titulo)]?.incluir)&&<CobroClase data={data} setData={setData} clase={{id:orig.id,titulo:orig.titulo||nombresDe(orig).join(", ")||"Clase individual",fecha:orig.fecha,alumnoIds:alumnosDe(orig),grupoKey:orig.tipo==="individual"?"ind":gKey(orig.titulo)}}/>}
+      {modal!=="new"&&orig&&!orig.cancelada&&!esCursoUnico(orig,data)&&(orig.tipo==="individual"||orig.tipo==="curso"||orig.tipo==="grupo"||(orig.tipo==="escuela"&&escuelaCobraJose(orig,data))||(data.cobrosGrupos||{})[gKey(orig.titulo)]?.incluir)&&<CobroClase data={data} setData={setData} clase={{id:orig.id,titulo:orig.titulo||nombresDe(orig).join(", ")||"Clase individual",fecha:orig.fecha,alumnoIds:alumnosDe(orig),grupoKey:orig.tipo==="individual"?"ind":gKey(orig.titulo)}}/>}
       {form.tipo!=="personal"&&<div style={{border:"1.5px solid "+(form.cancelada?"#E2685C":"#D9E3EA"),borderRadius:10,padding:"8px 12px",margin:"4px 0 12px",background:form.cancelada?"#FBE4E1":"transparent"}}>
         <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,fontWeight:700,cursor:"pointer"}}>
           <input type="checkbox" checked={!!form.cancelada} onChange={e=>setForm(f=>({...f,cancelada:e.target.checked,hecha:e.target.checked?false:f.hecha,motivoCancel:f.motivoCancel||"Otro"}))}/> ❌ Clase cancelada
@@ -17774,7 +17795,7 @@ const GOLFB_APPS = [
   { id:"recepcion", nombre:"Recepción", color:"#7C2A35", url:"https://recepciongcr.golfb.es/", emoji:"🛎️" },
   { id:"proshop", nombre:"Proshop", color:"#2E6DA4", url:"https://proshop.golfb.es/", emoji:"🛒" },
   { id:"finanzas", nombre:"Finanzas", color:"#8E969E", url:"https://finanzas.golfb.es/", emoji:"💰" },
-  { id:"master", nombre:"Golf B Máster", color:"#C9A227", url:"https://golfb.es/", emoji:"🏠" },
+  { id:"master", nombre:"Golf B Máster", color:"#C9A227", url:"https://master.golfb.es/", emoji:"🏠" },
 ];
 function AppSwitcher({ actual }){
   return <div style={{display:"flex",alignItems:"center",gap:6}}>
