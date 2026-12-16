@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { MiJornadaVista } from "./miJornada.jsx";
 import { initializeApp, deleteApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot,
@@ -15483,6 +15484,7 @@ function ModTareas({data,setData}){
 const ADMIN_TABS=[
   {id:"agenda",label:"Agenda de clases",icon:"🗓️",zonas:["agenda"]},
   {id:"mis_tareas_sa",label:"Mis tareas",icon:"✅",zonas:["agenda"]},
+  {id:"mi_jornada_sa",label:"Mi jornada",icon:"⏱",zonas:["agenda"]},
   {id:"diario_sa",label:"Diario",icon:"📓",zonas:["agenda"]},
   {id:"calendario",label:"Calendario Escolar",icon:"🗓️",zonas:["infantil"]},
   {id:"alumnos",label:"Alumnos",icon:"👤",zonas:["adultos","infantil"]},
@@ -18722,6 +18724,7 @@ function AdminShell({data,setData,onLogout,savedFlash,notifs,pendientesCount,pro
       {esSuperAdmin&&tab!=="mis_tareas_sa"&&<AvisoTareas db={db} F={{collection,onSnapshot,doc,addDoc,updateDoc,deleteDoc}} onIr={()=>setTab("mis_tareas_sa")}/>}
       {tab==="agenda"&&<ModAgenda data={data} setData={setData} esSuperAdmin={esSuperAdmin}/>}
       {tab==="diario_sa"&&(esSuperAdmin?<DiarioVista db={db} F={{collection,onSnapshot,doc,addDoc,updateDoc,deleteDoc}} area="Academia" ink="#1f2a33" soft="#5C6C62"/>:<div style={{fontSize:13}}>Solo disponible para el superadmin.</div>)}
+      {tab==="mi_jornada_sa"&&(esSuperAdmin?<MiJornadaVista db={db} app="Academia"/>:<div style={{fontSize:13}}>Solo disponible para el superadmin.</div>)}
       {tab==="mis_tareas_sa"&&(esSuperAdmin?<MisTareasVista db={db} F={{collection,onSnapshot,doc,addDoc,updateDoc,deleteDoc}} ink="#1f2a33" soft="#5C6C62"/>:<div style={{fontSize:13}}>Solo disponible para el superadmin.</div>)}
       {tab==="cursosadultos"&&<ModCursosAdultos data={data} setData={setData}/>}
       {tab==="ajustes"&&<ModAjustes data={data} setData={setData} onLogout={onLogout}/>}
